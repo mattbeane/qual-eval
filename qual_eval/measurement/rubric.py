@@ -48,6 +48,16 @@ class RubricCriterion:
             boundaries.add(level.max_points)
         return sorted(boundaries)
 
+    def is_near_boundary(self, score: float, threshold: float = 0.1) -> bool:
+        """Check if score is near a rating level boundary."""
+        boundaries = self.get_boundaries()
+        # Exclude min and max (0 and max_points)
+        internal_boundaries = [b for b in boundaries if 0 < b < self.max_points]
+        for boundary in internal_boundaries:
+            if abs(score - boundary) <= threshold * self.max_points:
+                return True
+        return False
+
 
 @dataclass
 class Rubric:
@@ -57,12 +67,18 @@ class Rubric:
     name: str
     total_points: float
     criteria: list[RubricCriterion]
+    assignment_type: str = ""  # For grouping/filtering rubrics
     is_team_assignment: bool = False
 
     @property
     def auto_gradable_criteria(self) -> list[RubricCriterion]:
         """Criteria that can be auto-graded (not skipped)."""
         return [c for c in self.criteria if not c.skip_auto_grade]
+
+    @property
+    def auto_gradable_points(self) -> float:
+        """Total points for auto-gradable criteria only."""
+        return sum(c.max_points for c in self.auto_gradable_criteria)
 
     def get_criterion(self, criterion_id: str) -> Optional[RubricCriterion]:
         """Get a criterion by ID."""
@@ -75,6 +91,7 @@ class Rubric:
         return {
             "id": self.id,
             "name": self.name,
+            "assignment_type": self.assignment_type,
             "total_points": self.total_points,
             "is_team_assignment": self.is_team_assignment,
             "criteria": [
@@ -133,6 +150,7 @@ def load_rubric_from_json(path: Path) -> Rubric:
         name=data["name"],
         total_points=data["total_points"],
         criteria=criteria,
+        assignment_type=data.get("assignment_type", ""),
         is_team_assignment=data.get("is_team_assignment", False),
     )
 
@@ -141,3 +159,47 @@ def save_rubric_to_json(rubric: Rubric, path: Path) -> None:
     """Save a rubric to a JSON file."""
     with open(path, "w") as f:
         json.dump(rubric.to_dict(), f, indent=2)
+
+
+def format_rubric_for_prompt(rubric: Rubric, criterion: RubricCriterion) -> str:
+    """Format a rubric criterion for inclusion in a grading prompt."""
+    lines = [
+        f"## RUBRIC CRITERION: {criterion.name} ({criterion.max_points} points)",
+        "",
+        f"**Description:** {criterion.description}",
+        "",
+        "**Rating Levels:**",
+    ]
+
+    for level in criterion.rating_levels:
+        if level.min_points == level.max_points:
+            points_str = f"{level.max_points} pts"
+        else:
+            points_str = f"{level.max_points}-{level.min_points} pts"
+        lines.append(f"- **{level.name}** ({points_str}): {level.description}")
+
+    if criterion.evidence_guidance:
+        lines.extend(["", f"**Evidence Guidance:** {criterion.evidence_guidance}"])
+
+    return "\n".join(lines)
+
+
+# Rubric registry for convenience
+_RUBRICS: dict[str, Rubric] = {}
+
+
+def register_rubric(rubric: Rubric) -> None:
+    """Register a rubric for later retrieval."""
+    _RUBRICS[rubric.id] = rubric
+
+
+def get_rubric(rubric_id: str) -> Optional[Rubric]:
+    """Get a registered rubric by ID."""
+    return _RUBRICS.get(rubric_id)
+
+
+def load_all_rubrics(rubrics_dir: Path) -> None:
+    """Load and register all rubrics from a directory."""
+    for json_file in rubrics_dir.glob("*.json"):
+        rubric = load_rubric_from_json(json_file)
+        register_rubric(rubric)

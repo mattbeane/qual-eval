@@ -123,12 +123,6 @@ qual_eval/
     └── qualitative.py
 ```
 
-## Origin
-
-Built from insights gained while developing a Monte Carlo-style automated grading system. We discovered that the tools for validating grading accuracy were more generally useful than the grading system itself.
-
-The key realization: **the rubric is a lens for seeing quality, not the goal**. This toolkit helps you develop, calibrate, and apply that lens.
-
 ## License
 
 MIT
